@@ -1,6 +1,6 @@
 ---
 import App from '../../layouts/App.astro';
-import { db, audit } from '../../lib/db';
+import { q, run, audit } from '../../lib/db';
 import { hashPassword } from '../../lib/auth';
 import { FACILITY_TYPES, ROLE_LABEL, when, type Facility } from '../../lib/domain';
 const me = Astro.locals.user!;
@@ -11,28 +11,28 @@ if (Astro.request.method === 'POST') {
     if (kind === 'facility') {
       const num = (k: string) => (v(k) === '' ? null : Number(v(k)));
       if (!v('name') || !v('city') || !FACILITY_TYPES.includes(v('type')) || !(Number(v('beds_total')) >= 0)) throw new Error('Facility name, type, city and bed count are required.');
-      db.prepare('INSERT INTO facilities(name,type,city,phone,lat,lng,beds_total,beds_free) VALUES(?,?,?,?,?,?,?,?)').run(v('name'), v('type'), v('city'), v('phone') || null, num('lat'), num('lng'), Number(v('beds_total')), Number(v('beds_total')));
-      audit(me.name, `Facility ${v('name')} created`); ok = 'Facility added. Open Edit capacity to set its services.';
+      await run('INSERT INTO facilities(name,type,city,phone,lat,lng,beds_total,beds_free) VALUES(?,?,?,?,?,?,?,?)', v('name'), v('type'), v('city'), v('phone') || null, num('lat'), num('lng'), Number(v('beds_total')), Number(v('beds_total')));
+      await audit(me.name, `Facility ${v('name')} created`); ok = 'Facility added. Open Edit capacity to set its services.';
     } else if (kind === 'user') {
       const role = v('role'), fid = Number(v('facility_id')) || null;
       if (!v('name') || !/^\S+@\S+\.\S+$/.test(v('email'))) throw new Error('Enter a name and a valid email.');
       if (v('password').length < 10) throw new Error('Temporary password must be at least 10 characters.');
       if (!['admin', 'referrer', 'receiver'].includes(role)) throw new Error('Choose a role.');
       if (role !== 'admin' && !fid) throw new Error('Referring and receiving users need a facility.');
-      db.prepare('INSERT INTO users(email,name,role,facility_id,password_hash) VALUES(?,?,?,?,?)').run(v('email').toLowerCase(), v('name'), role, role === 'admin' ? null : fid, hashPassword(v('password')));
-      audit(me.name, `User ${v('email')} created as ${role}`); ok = 'Account created. Share the temporary password securely.';
+      await run('INSERT INTO users(email,name,role,facility_id,password_hash) VALUES(?,?,?,?,?)', v('email').toLowerCase(), v('name'), role, role === 'admin' ? null : fid, hashPassword(v('password')));
+      await audit(me.name, `User ${v('email')} created as ${role}`); ok = 'Account created. Share the temporary password securely.';
     } else if (kind === 'toggle') {
       const uid = Number(v('id'));
       if (uid === me.id) throw new Error('You cannot deactivate your own account.');
-      db.prepare('UPDATE users SET active=1-active WHERE id=?').run(uid);
-      db.prepare('DELETE FROM sessions WHERE user_id=?').run(uid);
-      audit(me.name, `User #${uid} access toggled`);
+      await run('UPDATE users SET active=1-active WHERE id=?', uid);
+      await run('DELETE FROM sessions WHERE user_id=?', uid);
+      await audit(me.name, `User #${uid} access toggled`);
     }
   } catch (e) { error = String((e as Error).message).includes('UNIQUE') ? 'That email already has an account.' : (e as Error).message; }
 }
-const facilities = db.prepare('SELECT * FROM facilities ORDER BY name').all() as Facility[];
-const users = db.prepare('SELECT u.*, f.name AS fname FROM users u LEFT JOIN facilities f ON f.id=u.facility_id ORDER BY u.id').all() as any[];
-const log = db.prepare('SELECT * FROM audit ORDER BY id DESC LIMIT 40').all() as any[];
+const facilities = await q<Facility>('SELECT * FROM facilities ORDER BY name');
+const users = await q('SELECT u.*, f.name AS fname FROM users u LEFT JOIN facilities f ON f.id=u.facility_id ORDER BY u.id');
+const log = await q('SELECT * FROM audit ORDER BY id DESC LIMIT 40');
 ---
 <App title="Administration" active="/app/admin">
   {error && <p class="mb-6 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}

@@ -1,12 +1,12 @@
 ---
 import App from '../../../layouts/App.astro';
-import { db, audit } from '../../../lib/db';
+import { one, q, batch } from '../../../lib/db';
 import { badge, TRANSITIONS, when, type Referral } from '../../../lib/domain';
 const u = Astro.locals.user!;
 if (u.role === 'admin') return Astro.redirect('/app');
 const id = Number(Astro.params.id);
-const q = () => db.prepare('SELECT r.*, f.name AS from_name, t.name AS to_name FROM referrals r JOIN facilities f ON f.id=r.from_facility JOIN facilities t ON t.id=r.to_facility WHERE r.id=?').get(id) as Referral | undefined;
-let r = q();
+const load = () => one<Referral>('SELECT r.*, f.name AS from_name, t.name AS to_name FROM referrals r JOIN facilities f ON f.id=r.from_facility JOIN facilities t ON t.id=r.to_facility WHERE r.id=?', id);
+let r = await load();
 const mine = r && (u.role === 'referrer' ? r.from_facility === u.facility_id : r.to_facility === u.facility_id && r.status !== 'Draft');
 if (!r || !mine) return Astro.redirect('/app/referrals');
 let error = '';
@@ -15,16 +15,16 @@ if (Astro.request.method === 'POST') {
   if (!(TRANSITIONS[u.role]?.[r.status] ?? []).includes(to)) error = 'That change is not allowed for this referral.';
   else if (to === 'Rejected' && !note) error = 'A rejection reason is required.';
   else {
-    db.transaction(() => {
-      db.prepare('UPDATE referrals SET status=?, reject_reason=COALESCE(?,reject_reason), updated_at=CURRENT_TIMESTAMP WHERE id=?').run(to, to === 'Rejected' ? note : null, id);
-      db.prepare('INSERT INTO referral_events(referral_id,status,by_name,note) VALUES(?,?,?,?)').run(id, to, u.name, note);
-      audit(u.name, `R-${1000 + id} to ${to}`);
-    })();
+    await batch([
+      ['UPDATE referrals SET status=?, reject_reason=COALESCE(?,reject_reason), updated_at=CURRENT_TIMESTAMP WHERE id=?', to, to === 'Rejected' ? note : null, id],
+      ['INSERT INTO referral_events(referral_id,status,by_name,note) VALUES(?,?,?,?)', id, to, u.name, note],
+      ['INSERT INTO audit(actor,action) VALUES(?,?)', u.name, `R-${1000 + id} to ${to}`],
+    ]);
     return Astro.redirect(Astro.url.pathname);
   }
-  r = q()!;
+  r = (await load())!;
 }
-const events = db.prepare('SELECT * FROM referral_events WHERE referral_id=? ORDER BY id').all(id) as any[];
+const events = await q('SELECT * FROM referral_events WHERE referral_id=? ORDER BY id', id);
 const actions = TRANSITIONS[u.role]?.[r.status] ?? [];
 const label: Record<string, string> = { Submitted: 'Submit referral', Cancelled: 'Cancel referral', 'Under Review': 'Start review', Accepted: 'Accept', Rejected: 'Reject', Completed: 'Mark completed' };
 ---

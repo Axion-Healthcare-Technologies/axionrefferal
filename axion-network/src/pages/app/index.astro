@@ -1,20 +1,26 @@
 ---
 import App from '../../layouts/App.astro';
-import { db } from '../../lib/db';
+import { one, q } from '../../lib/db';
 import { badge, when } from '../../lib/domain';
 const u = Astro.locals.user!;
-const n = (sql: string, ...p: unknown[]) => (db.prepare(sql).get(...p) as { n: number }).n;
+const n = async (sql: string, ...p: (string | number | null)[]) => (await one<{ n: number }>(sql, ...p))!.n;
 const col = u.role === 'referrer' ? 'from_facility' : 'to_facility';
 const hide = u.role === 'receiver' ? " AND status!='Draft'" : '';
 const c = (st: string[]) => n(`SELECT COUNT(*) n FROM referrals WHERE ${col}=?${hide} AND status IN (${st.map(() => '?').join()})`, u.facility_id, ...st);
 let kpis: [string, number | string][] = [];
 if (u.role === 'admin') {
-  const dec = n("SELECT COUNT(*) n FROM referrals WHERE status IN ('Accepted','Completed','Rejected')"), ok = n("SELECT COUNT(*) n FROM referrals WHERE status IN ('Accepted','Completed')");
-  kpis = [['Active users', n('SELECT COUNT(*) n FROM users WHERE active=1')], ['Facilities', n('SELECT COUNT(*) n FROM facilities')], ['Referrals', n("SELECT COUNT(*) n FROM referrals WHERE status!='Draft'")], ['Acceptance rate', dec ? Math.round((ok / dec) * 100) + '%' : 'None yet']];
-} else if (u.role === 'referrer') kpis = [['Drafts', c(['Draft'])], ['Awaiting decision', c(['Submitted', 'Under Review'])], ['Accepted', c(['Accepted'])], ['Completed', c(['Completed'])]];
-else kpis = [['New', c(['Submitted'])], ['Under review', c(['Under Review'])], ['Accepted', c(['Accepted'])], ['Completed', c(['Completed'])]];
-const fac = u.facility_id ? (db.prepare('SELECT name FROM facilities WHERE id=?').get(u.facility_id) as { name: string }) : null;
-const recent = u.role === 'admin' ? [] : (db.prepare(`SELECT id,patient_name,service,priority,status,updated_at FROM referrals WHERE ${col}=?${hide} ORDER BY updated_at DESC LIMIT 6`).all(u.facility_id) as any[]);
+  const [users, facs, refs, dec, ok] = await Promise.all([
+    n('SELECT COUNT(*) n FROM users WHERE active=1'), n('SELECT COUNT(*) n FROM facilities'), n("SELECT COUNT(*) n FROM referrals WHERE status!='Draft'"),
+    n("SELECT COUNT(*) n FROM referrals WHERE status IN ('Accepted','Completed','Rejected')"), n("SELECT COUNT(*) n FROM referrals WHERE status IN ('Accepted','Completed')"),
+  ]);
+  kpis = [['Active users', users], ['Facilities', facs], ['Referrals', refs], ['Acceptance rate', dec ? Math.round((ok / dec) * 100) + '%' : 'None yet']];
+} else {
+  const sets = u.role === 'referrer' ? [['Drafts', ['Draft']], ['Awaiting decision', ['Submitted', 'Under Review']], ['Accepted', ['Accepted']], ['Completed', ['Completed']]] : [['New', ['Submitted']], ['Under review', ['Under Review']], ['Accepted', ['Accepted']], ['Completed', ['Completed']]];
+  const vals = await Promise.all(sets.map(([, st]) => c(st as string[])));
+  kpis = sets.map(([l], i) => [l as string, vals[i]]);
+}
+const fac = u.facility_id ? await one<{ name: string }>('SELECT name FROM facilities WHERE id=?', u.facility_id) : null;
+const recent = u.role === 'admin' ? [] : await q(`SELECT id,patient_name,service,priority,status,updated_at FROM referrals WHERE ${col}=?${hide} ORDER BY updated_at DESC LIMIT 6`, u.facility_id);
 ---
 <App title={`Welcome, ${u.name.split(' ')[0]}`} active="/app">
   {fac && <p class="-mt-2 mb-6 text-ink-soft">{fac.name}</p>}

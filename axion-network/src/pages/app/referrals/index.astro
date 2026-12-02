@@ -1,12 +1,12 @@
 ---
 import App from '../../../layouts/App.astro';
-import { db } from '../../../lib/db';
+import { q } from '../../../lib/db';
 import { badge, when } from '../../../lib/domain';
 const u = Astro.locals.user!;
 if (u.role === 'admin') return Astro.redirect('/app');
 const st = Astro.url.searchParams.get('status') ?? '';
 const col = u.role === 'referrer' ? 'from_facility' : 'to_facility';
-const rows = db.prepare(`SELECT r.*, f.city AS from_city, t.city AS to_city FROM referrals r JOIN facilities f ON f.id=r.from_facility JOIN facilities t ON t.id=r.to_facility WHERE r.${col}=? ${u.role === 'receiver' ? "AND r.status!='Draft'" : ''} ${st ? 'AND r.status=?' : ''} ORDER BY r.updated_at DESC`).all(...(st ? [u.facility_id, st] : [u.facility_id])) as any[];
+const rows = await q(`SELECT r.*, f.city AS from_city, t.city AS to_city FROM referrals r JOIN facilities f ON f.id=r.from_facility JOIN facilities t ON t.id=r.to_facility WHERE r.${col}=? ${u.role === 'receiver' ? "AND r.status!='Draft'" : ''} ${st ? 'AND r.status=?' : ''} ORDER BY r.updated_at DESC`, ...(st ? [u.facility_id, st] : [u.facility_id]));
 const statuses = ['Draft', 'Submitted', 'Under Review', 'Accepted', 'Rejected', 'Completed', 'Cancelled'];
 ---
 <App title={u.role === 'receiver' ? 'Incoming referrals' : 'Referrals'} active="/app/referrals">

@@ -6,7 +6,7 @@ COPY . .
 RUN npm run build
 FROM node:22-slim
 WORKDIR /app
-ENV HOST=0.0.0.0 PORT=4321 DATABASE_PATH=/data/axion.db NODE_ENV=production
+ENV HOST=0.0.0.0 PORT=4321 TURSO_DATABASE_URL=file:/data/axion.db NODE_ENV=production
 COPY --from=build /app/package*.json ./
 RUN npm install --omit=dev
 COPY --from=build /app/dist ./dist

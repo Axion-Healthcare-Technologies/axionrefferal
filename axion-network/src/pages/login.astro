@@ -1,6 +1,6 @@
 ---
 import AuthShell from '../layouts/AuthShell.astro';
-import { db, audit } from '../lib/db';
+import { one, audit } from '../lib/db';
 import { COOKIE, clearThrottle, cookieOpts, createSession, throttled, verifyPassword } from '../lib/auth';
 if (Astro.locals.user) return Astro.redirect('/app');
 let error = '';
@@ -8,14 +8,14 @@ if (Astro.request.method === 'POST') {
   const f = await Astro.request.formData();
   const email = String(f.get('email') ?? '').trim().toLowerCase(), pw = String(f.get('password') ?? '');
   const key = `${Astro.clientAddress}|${email}`;
-  if (throttled(key)) error = 'Too many attempts. Wait ten minutes and try again.';
+  if (await throttled(key)) error = 'Too many attempts. Wait ten minutes and try again.';
   else {
-    const u = db.prepare('SELECT id,name,password_hash,active FROM users WHERE email=?').get(email) as { id: number; name: string; password_hash: string; active: number } | undefined;
+    const u = await one<{ id: number; name: string; password_hash: string; active: number }>('SELECT id,name,password_hash,active FROM users WHERE email=?', email);
     if (!u || !u.active || !verifyPassword(pw, u.password_hash)) error = 'Email or password is incorrect.';
     else {
-      clearThrottle(key);
-      Astro.cookies.set(COOKIE, createSession(u.id), cookieOpts);
-      audit(u.name, 'Signed in');
+      await clearThrottle(key);
+      Astro.cookies.set(COOKIE, await createSession(u.id), cookieOpts);
+      await audit(u.name, 'Signed in');
       return Astro.redirect('/app');
     }
   }

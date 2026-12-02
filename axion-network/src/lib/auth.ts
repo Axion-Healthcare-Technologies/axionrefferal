@@ -1,5 +1,5 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import { db } from './db';
+import { one, run } from './db';
 import type { User } from './domain';
 
 export const COOKIE = 'axion_session';
@@ -17,21 +17,22 @@ export function verifyPassword(pw: string, stored: string) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 const th = (t: string) => createHash('sha256').update(t).digest('hex');
-export function createSession(userId: number) {
+export async function createSession(userId: number) {
   const token = randomBytes(32).toString('hex');
-  db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(th(token), userId, Date.now() + TTL);
+  await run('DELETE FROM sessions WHERE expires_at<?', Date.now());
+  await run('INSERT INTO sessions VALUES(?,?,?)', th(token), userId, Date.now() + TTL);
   return token;
 }
-export function getUser(token: string): User | null {
-  db.prepare('DELETE FROM sessions WHERE expires_at<?').run(Date.now());
-  return (db.prepare('SELECT u.id,u.email,u.name,u.role,u.facility_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=1').get(th(token)) as User | undefined) ?? null;
+export async function getUser(token: string): Promise<User | null> {
+  return (await one<User>('SELECT u.id,u.email,u.name,u.role,u.facility_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.active=1', th(token), Date.now())) ?? null;
 }
-export const destroySession = (token: string) => db.prepare('DELETE FROM sessions WHERE token_hash=?').run(th(token));
+export const destroySession = (token: string) => run('DELETE FROM sessions WHERE token_hash=?', th(token));
 
-const tries = new Map<string, { n: number; t: number }>();
-export function throttled(key: string) {
-  const now = Date.now(), e = tries.get(key);
-  if (!e || now - e.t > 6e5) { tries.set(key, { n: 1, t: now }); return false; }
-  return ++e.n > 8;
+// Login throttle stored in the database so it holds across serverless instances.
+export async function throttled(key: string) {
+  const now = Date.now(), e = await one<{ n: number; t: number }>('SELECT n,t FROM throttle WHERE k=?', key);
+  if (!e || now - e.t > 6e5) { await run('INSERT OR REPLACE INTO throttle(k,n,t) VALUES(?,?,?)', key, 1, now); return false; }
+  await run('UPDATE throttle SET n=n+1 WHERE k=?', key);
+  return e.n + 1 > 8;
 }
-export const clearThrottle = (key: string) => tries.delete(key);
+export const clearThrottle = (key: string) => run('DELETE FROM throttle WHERE k=?', key);

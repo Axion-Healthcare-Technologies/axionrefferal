@@ -1,13 +1,13 @@
 ---
 import App from '../../../layouts/App.astro';
-import { db } from '../../../lib/db';
+import { client, one, q } from '../../../lib/db';
 import { PRIORITIES, SERVICES, type Facility } from '../../../lib/domain';
 import { score } from '../../../lib/match';
 import { randomInt } from 'node:crypto';
 const u = Astro.locals.user!;
 if (u.role !== 'referrer' || !u.facility_id) return Astro.redirect('/app');
-const from = db.prepare('SELECT * FROM facilities WHERE id=?').get(u.facility_id) as Facility;
-const others = db.prepare('SELECT * FROM facilities WHERE id!=?').all(u.facility_id) as Facility[];
+const from = (await one<Facility>('SELECT * FROM facilities WHERE id=?', u.facility_id))!;
+const others = await q<Facility>('SELECT * FROM facilities WHERE id!=?', u.facility_id);
 let error = '';
 if (Astro.request.method === 'POST') {
   const f = await Astro.request.formData(), v = (k: string) => String(f.get(k) ?? '').trim();
@@ -16,15 +16,17 @@ if (Astro.request.method === 'POST') {
   if (!v('patient_name') || !(age >= 0 && age <= 120) || !SERVICES.includes(v('service')) || !PRIORITIES.includes(v('priority')) || !v('summary') || !v('reason') || !to) error = 'Complete every field and choose a receiving facility.';
   else {
     const m = score({ ...to, services: JSON.parse(to.services) }, v('service'), from);
-    const id = db.transaction(() => {
-      const id = Number(db.prepare('INSERT INTO referrals(patient_ref,patient_name,age,from_facility,to_facility,service,priority,status,summary,reason,score,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run('PT-' + randomInt(100000, 999999), v('patient_name'), age, u.facility_id, to.id, v('service'), v('priority'), intent, v('summary'), v('reason'), m.t, u.id).lastInsertRowid);
-      const ev = db.prepare('INSERT INTO referral_events(referral_id,status,by_name,note) VALUES(?,?,?,?)');
-      ev.run(id, 'Draft', u.name, 'Referral created');
-      if (intent === 'Submitted') ev.run(id, 'Submitted', u.name, '');
-      db.prepare('INSERT INTO audit(actor,action) VALUES(?,?)').run(u.name, `R-${1000 + id} created (${intent})`);
-      return id;
-    })();
-    return Astro.redirect(`/app/referrals/${id}`);
+    const t = await client.transaction('write');
+    try {
+      const res = await t.execute({ sql: 'INSERT INTO referrals(patient_ref,patient_name,age,from_facility,to_facility,service,priority,status,summary,reason,score,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', args: ['PT-' + randomInt(100000, 999999), v('patient_name'), age, u.facility_id, to.id, v('service'), v('priority'), intent, v('summary'), v('reason'), m.t, u.id] });
+      const id = Number(res.lastInsertRowid);
+      const ev = 'INSERT INTO referral_events(referral_id,status,by_name,note) VALUES(?,?,?,?)';
+      await t.execute({ sql: ev, args: [id, 'Draft', u.name, 'Referral created'] });
+      if (intent === 'Submitted') await t.execute({ sql: ev, args: [id, 'Submitted', u.name, ''] });
+      await t.execute({ sql: 'INSERT INTO audit(actor,action) VALUES(?,?)', args: [u.name, `R-${1000 + id} created (${intent})`] });
+      await t.commit();
+      return Astro.redirect(`/app/referrals/${id}`);
+    } catch (e) { await t.rollback(); throw e; } finally { t.close(); }
   }
 }
 const data = JSON.stringify({ from: { lat: from.lat, lng: from.lng }, facilities: others }).replace(/</g, '\\u003c');

@@ -1,22 +1,22 @@
 ---
 import App from '../../layouts/App.astro';
-import { db, audit } from '../../lib/db';
+import { one, q, run, audit } from '../../lib/db';
 import { SERVICES, when, type Facility } from '../../lib/domain';
 const u = Astro.locals.user!;
 const editId = u.role === 'receiver' ? u.facility_id : u.role === 'admin' ? Number(Astro.url.searchParams.get('edit')) || null : null;
 let error = '';
 if (Astro.request.method === 'POST' && editId) {
-  const f = await Astro.request.formData(), cur = db.prepare('SELECT * FROM facilities WHERE id=?').get(editId) as Facility;
+  const f = await Astro.request.formData(), cur = (await one<Facility>('SELECT * FROM facilities WHERE id=?', editId))!;
   const free = Number(f.get('beds_free')), services: Record<string, string> = {};
   for (const s of SERVICES) { const v = String(f.get('svc_' + s)); if (v === 'on' || v === 'paused') services[s] = v; }
   if (!Number.isInteger(free) || free < 0 || free > cur.beds_total) error = `Free beds must be between 0 and ${cur.beds_total}.`;
   else {
-    db.prepare('UPDATE facilities SET beds_free=?, emergency=?, services=?, updated_at=CURRENT_TIMESTAMP WHERE id=?').run(free, f.get('emergency') === '1' ? 1 : 0, JSON.stringify(services), editId);
-    audit(u.name, `${cur.name} capacity updated`);
+    await run('UPDATE facilities SET beds_free=?, emergency=?, services=?, updated_at=CURRENT_TIMESTAMP WHERE id=?', free, f.get('emergency') === '1' ? 1 : 0, JSON.stringify(services), editId);
+    await audit(u.name, `${cur.name} capacity updated`);
     return Astro.redirect(u.role === 'admin' ? '/app/admin' : '/app/facilities');
   }
 }
-const all = db.prepare('SELECT * FROM facilities ORDER BY name').all() as Facility[];
+const all = await q<Facility>('SELECT * FROM facilities ORDER BY name');
 const edit = all.find((f) => f.id === editId);
 const es: Record<string, string> = edit ? JSON.parse(edit.services) : {};
 ---

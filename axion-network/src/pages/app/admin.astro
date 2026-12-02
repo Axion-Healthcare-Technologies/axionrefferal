@@ -56,7 +56,7 @@ const log = await q('SELECT * FROM audit ORDER BY id DESC LIMIT 40');
   </div>
   <h2 class="mb-3 mt-10 font-display text-xl">Users</h2>
   <div class="card !p-0 overflow-x-auto"><table class="w-full"><thead class="border-b border-line bg-paper"><tr><th class="th">Name</th><th class="th">Role</th><th class="th">Facility</th><th class="th">Access</th><th class="th"></th></tr></thead><tbody>
-    {users.map((x) => (<tr class="border-b border-line last:border-0"><td class="td"><b>{x.name}</b><div class="text-xs text-ink-soft">{x.email}</div></td><td class="td">{ROLE_LABEL[x.role as keyof typeof ROLE_LABEL]}</td><td class="td">{x.fname ?? 'None'}</td><td class="td">{x.active ? 'Active' : 'Deactivated'}</td><td class="td text-right">{x.id !== me.id && <form method="post"><input type="hidden" name="kind" value="toggle" /><input type="hidden" name="id" value={x.id} /><button class="btn btn-ghost !py-1.5">{x.active ? 'Deactivate' : 'Reactivate'}</button></form>}</td></tr>))}
+    {users.map((x) => (<tr class="border-b border-line last:border-0"><td class="td"><b>{x.name}</b><div class="text-xs text-ink-soft">{x.email}</div></td><td class="td">{ROLE_LABEL[x.role]}</td><td class="td">{x.fname ?? 'None'}</td><td class="td">{x.active ? 'Active' : 'Deactivated'}</td><td class="td text-right">{x.id !== me.id && <form method="post"><input type="hidden" name="kind" value="toggle" /><input type="hidden" name="id" value={x.id} /><button class="btn btn-ghost !py-1.5">{x.active ? 'Deactivate' : 'Reactivate'}</button></form>}</td></tr>))}
   </tbody></table></div>
   <h2 class="mb-3 mt-10 font-display text-xl">Facilities</h2>
   <div class="card !p-0 overflow-x-auto"><table class="w-full"><tbody>

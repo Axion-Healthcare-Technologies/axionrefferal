@@ -1,0 +1,30 @@
+---
+import AuthShell from '../layouts/AuthShell.astro';
+import { db, audit } from '../lib/db';
+import { COOKIE, cookieOpts, createSession, hashPassword } from '../lib/auth';
+let error = '';
+if (Astro.request.method === 'POST') {
+  const f = await Astro.request.formData();
+  const name = String(f.get('name') ?? '').trim(), email = String(f.get('email') ?? '').trim().toLowerCase();
+  const pw = String(f.get('password') ?? ''), pw2 = String(f.get('confirm') ?? '');
+  if (!name || !/^\S+@\S+\.\S+$/.test(email)) error = 'Enter your name and a valid email address.';
+  else if (pw.length < 10) error = 'Use a password of at least 10 characters.';
+  else if (pw !== pw2) error = 'The passwords do not match.';
+  else {
+    const id = db.prepare("INSERT INTO users(email,name,role,password_hash) VALUES(?,?,'admin',?)").run(email, name, hashPassword(pw)).lastInsertRowid;
+    audit(name, 'Administrator account created during setup');
+    Astro.cookies.set(COOKIE, createSession(Number(id)), cookieOpts);
+    return Astro.redirect('/app/admin');
+  }
+}
+---
+<AuthShell title="Set up Axion" sub="Create the administrator account. You will add facilities and invite everyone else from the dashboard.">
+  <form method="post" class="space-y-4">
+    {error && <p class="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
+    <div><label class="label" for="name">Full name</label><input class="field" id="name" name="name" required autocomplete="name" /></div>
+    <div><label class="label" for="email">Email</label><input class="field" id="email" name="email" type="email" required autocomplete="email" /></div>
+    <div><label class="label" for="password">Password (10+ characters)</label><input class="field" id="password" name="password" type="password" required minlength="10" autocomplete="new-password" /></div>
+    <div><label class="label" for="confirm">Confirm password</label><input class="field" id="confirm" name="confirm" type="password" required autocomplete="new-password" /></div>
+    <button class="btn btn-primary w-full">Create administrator</button>
+  </form>
+</AuthShell>

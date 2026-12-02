@@ -1,0 +1,70 @@
+---
+import App from '../../layouts/App.astro';
+import { db, audit } from '../../lib/db';
+import { hashPassword } from '../../lib/auth';
+import { FACILITY_TYPES, ROLE_LABEL, when, type Facility } from '../../lib/domain';
+const me = Astro.locals.user!;
+let error = '', ok = '';
+if (Astro.request.method === 'POST') {
+  const f = await Astro.request.formData(), v = (k: string) => String(f.get(k) ?? '').trim(), kind = v('kind');
+  try {
+    if (kind === 'facility') {
+      const num = (k: string) => (v(k) === '' ? null : Number(v(k)));
+      if (!v('name') || !v('city') || !FACILITY_TYPES.includes(v('type')) || !(Number(v('beds_total')) >= 0)) throw new Error('Facility name, type, city and bed count are required.');
+      db.prepare('INSERT INTO facilities(name,type,city,phone,lat,lng,beds_total,beds_free) VALUES(?,?,?,?,?,?,?,?)').run(v('name'), v('type'), v('city'), v('phone') || null, num('lat'), num('lng'), Number(v('beds_total')), Number(v('beds_total')));
+      audit(me.name, `Facility ${v('name')} created`); ok = 'Facility added. Open Edit capacity to set its services.';
+    } else if (kind === 'user') {
+      const role = v('role'), fid = Number(v('facility_id')) || null;
+      if (!v('name') || !/^\S+@\S+\.\S+$/.test(v('email'))) throw new Error('Enter a name and a valid email.');
+      if (v('password').length < 10) throw new Error('Temporary password must be at least 10 characters.');
+      if (!['admin', 'referrer', 'receiver'].includes(role)) throw new Error('Choose a role.');
+      if (role !== 'admin' && !fid) throw new Error('Referring and receiving users need a facility.');
+      db.prepare('INSERT INTO users(email,name,role,facility_id,password_hash) VALUES(?,?,?,?,?)').run(v('email').toLowerCase(), v('name'), role, role === 'admin' ? null : fid, hashPassword(v('password')));
+      audit(me.name, `User ${v('email')} created as ${role}`); ok = 'Account created. Share the temporary password securely.';
+    } else if (kind === 'toggle') {
+      const uid = Number(v('id'));
+      if (uid === me.id) throw new Error('You cannot deactivate your own account.');
+      db.prepare('UPDATE users SET active=1-active WHERE id=?').run(uid);
+      db.prepare('DELETE FROM sessions WHERE user_id=?').run(uid);
+      audit(me.name, `User #${uid} access toggled`);
+    }
+  } catch (e) { error = String((e as Error).message).includes('UNIQUE') ? 'That email already has an account.' : (e as Error).message; }
+}
+const facilities = db.prepare('SELECT * FROM facilities ORDER BY name').all() as Facility[];
+const users = db.prepare('SELECT u.*, f.name AS fname FROM users u LEFT JOIN facilities f ON f.id=u.facility_id ORDER BY u.id').all() as any[];
+const log = db.prepare('SELECT * FROM audit ORDER BY id DESC LIMIT 40').all() as any[];
+---
+<App title="Administration" active="/app/admin">
+  {error && <p class="mb-6 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
+  {ok && <p class="mb-6 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{ok}</p>}
+  <div class="grid gap-6 lg:grid-cols-2">
+    <form method="post" class="card space-y-4"><input type="hidden" name="kind" value="facility" />
+      <h2 class="font-display text-xl">Add a facility</h2>
+      <div><label class="label" for="fn">Name</label><input class="field" id="fn" name="name" required /></div>
+      <div class="grid grid-cols-2 gap-4"><div><label class="label" for="ft">Type</label><select class="field" id="ft" name="type">{FACILITY_TYPES.map((t) => <option>{t}</option>)}</select></div><div><label class="label" for="fc">City</label><input class="field" id="fc" name="city" required /></div></div>
+      <div class="grid grid-cols-2 gap-4"><div><label class="label" for="fp">Phone</label><input class="field" id="fp" name="phone" /></div><div><label class="label" for="fb">Total beds</label><input class="field" id="fb" name="beds_total" type="number" min="0" required /></div></div>
+      <div class="grid grid-cols-2 gap-4"><div><label class="label" for="fla">Latitude</label><input class="field" id="fla" name="lat" type="number" step="any" /></div><div><label class="label" for="flo">Longitude</label><input class="field" id="flo" name="lng" type="number" step="any" /></div></div>
+      <button class="btn btn-primary">Add facility</button>
+    </form>
+    <form method="post" class="card space-y-4"><input type="hidden" name="kind" value="user" />
+      <h2 class="font-display text-xl">Invite a user</h2>
+      <div class="grid grid-cols-2 gap-4"><div><label class="label" for="un">Full name</label><input class="field" id="un" name="name" required /></div><div><label class="label" for="ue">Email</label><input class="field" id="ue" name="email" type="email" required /></div></div>
+      <div class="grid grid-cols-2 gap-4"><div><label class="label" for="ur">Role</label><select class="field" id="ur" name="role"><option value="referrer">{ROLE_LABEL.referrer}</option><option value="receiver">{ROLE_LABEL.receiver}</option><option value="admin">{ROLE_LABEL.admin}</option></select></div><div><label class="label" for="uf">Facility</label><select class="field" id="uf" name="facility_id"><option value="">None (administrators)</option>{facilities.map((f) => <option value={f.id}>{f.name}</option>)}</select></div></div>
+      <div><label class="label" for="up">Temporary password (10+ characters)</label><input class="field" id="up" name="password" type="text" minlength="10" required autocomplete="off" /></div>
+      <button class="btn btn-primary">Create account</button>
+    </form>
+  </div>
+  <h2 class="mb-3 mt-10 font-display text-xl">Users</h2>
+  <div class="card !p-0 overflow-x-auto"><table class="w-full"><thead class="border-b border-line bg-paper"><tr><th class="th">Name</th><th class="th">Role</th><th class="th">Facility</th><th class="th">Access</th><th class="th"></th></tr></thead><tbody>
+    {users.map((x) => (<tr class="border-b border-line last:border-0"><td class="td"><b>{x.name}</b><div class="text-xs text-ink-soft">{x.email}</div></td><td class="td">{ROLE_LABEL[x.role as keyof typeof ROLE_LABEL]}</td><td class="td">{x.fname ?? 'None'}</td><td class="td">{x.active ? 'Active' : 'Deactivated'}</td><td class="td text-right">{x.id !== me.id && <form method="post"><input type="hidden" name="kind" value="toggle" /><input type="hidden" name="id" value={x.id} /><button class="btn btn-ghost !py-1.5">{x.active ? 'Deactivate' : 'Reactivate'}</button></form>}</td></tr>))}
+  </tbody></table></div>
+  <h2 class="mb-3 mt-10 font-display text-xl">Facilities</h2>
+  <div class="card !p-0 overflow-x-auto"><table class="w-full"><tbody>
+    {facilities.map((f) => (<tr class="border-b border-line last:border-0"><td class="td"><b>{f.name}</b><div class="text-xs text-ink-soft">{f.type}, {f.city}</div></td><td class="td">{f.beds_free}/{f.beds_total} beds</td><td class="td text-right"><a class="btn btn-ghost !py-1.5" href={`/app/facilities?edit=${f.id}`}>Edit capacity</a></td></tr>))}
+    {!facilities.length && <tr><td class="px-6 py-10 text-center text-ink-soft">Add your first facility above.</td></tr>}
+  </tbody></table></div>
+  <h2 class="mb-3 mt-10 font-display text-xl">Audit log</h2>
+  <div class="card !p-0 overflow-x-auto"><table class="w-full"><tbody>
+    {log.map((a) => (<tr class="border-b border-line last:border-0"><td class="td whitespace-nowrap text-ink-soft">{when(a.at)}</td><td class="td">{a.actor}</td><td class="td">{a.action}</td></tr>))}
+  </tbody></table></div>
+</App>

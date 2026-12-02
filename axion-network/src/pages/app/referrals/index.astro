@@ -1,0 +1,26 @@
+---
+import App from '../../../layouts/App.astro';
+import { db } from '../../../lib/db';
+import { badge, when } from '../../../lib/domain';
+const u = Astro.locals.user!;
+if (u.role === 'admin') return Astro.redirect('/app');
+const st = Astro.url.searchParams.get('status') ?? '';
+const col = u.role === 'referrer' ? 'from_facility' : 'to_facility';
+const rows = db.prepare(`SELECT r.*, f.city AS from_city, t.city AS to_city FROM referrals r JOIN facilities f ON f.id=r.from_facility JOIN facilities t ON t.id=r.to_facility WHERE r.${col}=? ${u.role === 'receiver' ? "AND r.status!='Draft'" : ''} ${st ? 'AND r.status=?' : ''} ORDER BY r.updated_at DESC`).all(...(st ? [u.facility_id, st] : [u.facility_id])) as any[];
+const statuses = ['Draft', 'Submitted', 'Under Review', 'Accepted', 'Rejected', 'Completed', 'Cancelled'];
+---
+<App title={u.role === 'receiver' ? 'Incoming referrals' : 'Referrals'} active="/app/referrals">
+  <form class="mb-6 flex flex-wrap items-center gap-3">
+    <select name="status" class="field !w-auto" onchange="this.form.submit()"><option value="">All statuses</option>{statuses.map((s) => <option selected={s === st}>{s}</option>)}</select>
+    {u.role === 'referrer' && <a href="/app/referrals/new" class="btn btn-primary ml-auto">New referral</a>}
+  </form>
+  <div class="card !p-0 overflow-x-auto">
+    <table class="w-full">
+      <thead class="border-b border-line bg-paper"><tr><th class="th">Referral</th><th class="th">Patient</th><th class="th">Service</th><th class="th">Route</th><th class="th">Priority</th><th class="th">Status</th><th class="th">Updated</th></tr></thead>
+      <tbody>
+        {rows.map((r) => (<tr class="border-b border-line last:border-0 hover:bg-paper"><td class="td"><a class="font-semibold text-brand" href={`/app/referrals/${r.id}`}>R-{1000 + r.id}</a></td><td class="td">{r.patient_name}, {r.age}<div class="text-xs text-ink-soft">{r.patient_ref}</div></td><td class="td">{r.service}</td><td class="td text-ink-soft">{r.from_city} to {r.to_city}</td><td class="td"><span class={badge(r.priority)}>{r.priority}</span></td><td class="td"><span class={badge(r.status)}>{r.status}</span></td><td class="td text-ink-soft">{when(r.updated_at)}</td></tr>))}
+        {!rows.length && <tr><td colspan="7" class="px-6 py-12 text-center text-ink-soft">No referrals match.</td></tr>}
+      </tbody>
+    </table>
+  </div>
+</App>

@@ -1,0 +1,57 @@
+---
+import App from '../../../layouts/App.astro';
+import { db, audit } from '../../../lib/db';
+import { badge, TRANSITIONS, when, type Referral } from '../../../lib/domain';
+const u = Astro.locals.user!;
+if (u.role === 'admin') return Astro.redirect('/app');
+const id = Number(Astro.params.id);
+const q = () => db.prepare('SELECT r.*, f.name AS from_name, t.name AS to_name FROM referrals r JOIN facilities f ON f.id=r.from_facility JOIN facilities t ON t.id=r.to_facility WHERE r.id=?').get(id) as Referral | undefined;
+let r = q();
+const mine = r && (u.role === 'referrer' ? r.from_facility === u.facility_id : r.to_facility === u.facility_id && r.status !== 'Draft');
+if (!r || !mine) return Astro.redirect('/app/referrals');
+let error = '';
+if (Astro.request.method === 'POST') {
+  const f = await Astro.request.formData(), to = String(f.get('to') ?? ''), note = String(f.get('note') ?? '').trim();
+  if (!(TRANSITIONS[u.role]?.[r.status] ?? []).includes(to)) error = 'That change is not allowed for this referral.';
+  else if (to === 'Rejected' && !note) error = 'A rejection reason is required.';
+  else {
+    db.transaction(() => {
+      db.prepare('UPDATE referrals SET status=?, reject_reason=COALESCE(?,reject_reason), updated_at=CURRENT_TIMESTAMP WHERE id=?').run(to, to === 'Rejected' ? note : null, id);
+      db.prepare('INSERT INTO referral_events(referral_id,status,by_name,note) VALUES(?,?,?,?)').run(id, to, u.name, note);
+      audit(u.name, `R-${1000 + id} to ${to}`);
+    })();
+    return Astro.redirect(Astro.url.pathname);
+  }
+  r = q()!;
+}
+const events = db.prepare('SELECT * FROM referral_events WHERE referral_id=? ORDER BY id').all(id) as any[];
+const actions = TRANSITIONS[u.role]?.[r.status] ?? [];
+const label: Record<string, string> = { Submitted: 'Submit referral', Cancelled: 'Cancel referral', 'Under Review': 'Start review', Accepted: 'Accept', Rejected: 'Reject', Completed: 'Mark completed' };
+---
+<App title={`Referral R-${1000 + r.id}`} active="/app/referrals">
+  <div class="grid gap-6 lg:grid-cols-[1fr_22rem]">
+    <div class="space-y-6">
+      <div class="card">
+        <div class="flex flex-wrap items-center gap-2"><span class={badge(r.status)}>{r.status}</span><span class={badge(r.priority)}>{r.priority}</span><span class="ml-auto font-display text-3xl">{r.score}<span class="text-sm text-ink-soft">/100 match</span></span></div>
+        <h2 class="mt-4 font-display text-2xl">{r.patient_name}, {r.age}</h2>
+        <p class="text-sm text-ink-soft">{r.patient_ref} · {r.service} · {r.from_name} to {r.to_name}</p>
+        <h3 class="mt-6 text-sm font-bold">Clinical summary</h3><p class="mt-1 leading-relaxed">{r.summary}</p>
+        <h3 class="mt-4 text-sm font-bold">Reason for referral</h3><p class="mt-1 leading-relaxed">{r.reason}</p>
+        {r.reject_reason && <p class="mt-4 rounded-xl bg-red-50 p-4 text-sm text-red-800"><b>Rejected:</b> {r.reject_reason}</p>}
+      </div>
+      {actions.length > 0 && (
+        <form method="post" class="card space-y-4">
+          {error && <p class="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
+          {actions.includes('Rejected') && <div><label class="label" for="note">Note (required when rejecting)</label><textarea class="field" id="note" name="note"></textarea></div>}
+          <div class="flex flex-wrap gap-3">{actions.map((a) => <button name="to" value={a} class:list={['btn', a === 'Cancelled' || a === 'Rejected' ? 'btn-danger' : a === 'Accepted' || a === 'Submitted' || a === 'Completed' ? 'btn-primary' : 'btn-ghost']}>{label[a]}</button>)}</div>
+        </form>
+      )}
+    </div>
+    <div class="card self-start">
+      <h2 class="font-display text-xl">Timeline</h2>
+      <ol class="mt-4 space-y-4 border-l-2 border-line pl-5">
+        {[...events].reverse().map((e) => (<li class="relative"><span class="absolute -left-[1.7rem] top-1.5 size-2.5 rounded-full bg-brand"></span><span class={badge(e.status)}>{e.status}</span><div class="mt-1 text-xs text-ink-soft">{e.by_name} · {when(e.at)}</div>{e.note && <p class="mt-1 text-sm">{e.note}</p>}</li>))}
+      </ol>
+    </div>
+  </div>
+</App>

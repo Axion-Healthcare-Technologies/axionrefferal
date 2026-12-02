@@ -1,0 +1,46 @@
+---
+import App from '../../layouts/App.astro';
+import { db, audit } from '../../lib/db';
+import { SERVICES, when, type Facility } from '../../lib/domain';
+const u = Astro.locals.user!;
+const editId = u.role === 'receiver' ? u.facility_id : u.role === 'admin' ? Number(Astro.url.searchParams.get('edit')) || null : null;
+let error = '';
+if (Astro.request.method === 'POST' && editId) {
+  const f = await Astro.request.formData(), cur = db.prepare('SELECT * FROM facilities WHERE id=?').get(editId) as Facility;
+  const free = Number(f.get('beds_free')), services: Record<string, string> = {};
+  for (const s of SERVICES) { const v = String(f.get('svc_' + s)); if (v === 'on' || v === 'paused') services[s] = v; }
+  if (!Number.isInteger(free) || free < 0 || free > cur.beds_total) error = `Free beds must be between 0 and ${cur.beds_total}.`;
+  else {
+    db.prepare('UPDATE facilities SET beds_free=?, emergency=?, services=?, updated_at=CURRENT_TIMESTAMP WHERE id=?').run(free, f.get('emergency') === '1' ? 1 : 0, JSON.stringify(services), editId);
+    audit(u.name, `${cur.name} capacity updated`);
+    return Astro.redirect(u.role === 'admin' ? '/app/admin' : '/app/facilities');
+  }
+}
+const all = db.prepare('SELECT * FROM facilities ORDER BY name').all() as Facility[];
+const edit = all.find((f) => f.id === editId);
+const es: Record<string, string> = edit ? JSON.parse(edit.services) : {};
+---
+<App title={u.role === 'receiver' ? 'My facility' : 'Facilities'} active="/app/facilities">
+  {edit && (
+    <form method="post" class="card mb-8 space-y-5">
+      <h2 class="font-display text-xl">Update capacity: {edit.name}</h2>
+      {error && <p class="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div><label class="label" for="bf">Free beds (of {edit.beds_total})</label><input class="field" id="bf" name="beds_free" type="number" min="0" max={edit.beds_total} value={edit.beds_free} required /></div>
+        <div><label class="label" for="em">Emergency service</label><select class="field" id="em" name="emergency"><option value="1" selected={!!edit.emergency}>Open</option><option value="0" selected={!edit.emergency}>None</option></select></div>
+      </div>
+      <div class="grid gap-3 sm:grid-cols-2">{SERVICES.map((s) => (<div class="flex items-center justify-between gap-3 rounded-xl border border-line px-4 py-2"><span class="text-sm font-semibold">{s}</span><select class="field !w-auto !py-1.5" name={'svc_' + s}><option value="off" selected={!es[s]}>Not offered</option><option value="on" selected={es[s] === 'on'}>Offered</option><option value="paused" selected={es[s] === 'paused'}>Paused</option></select></div>))}</div>
+      <button class="btn btn-primary">Save capacity</button>
+    </form>
+  )}
+  <div class="grid gap-5 md:grid-cols-2">
+    {all.map((f) => { const s: Record<string, string> = JSON.parse(f.services); return (
+      <div class="card">
+        <div class="flex items-start justify-between gap-3"><div><h3 class="font-display text-xl">{f.name}</h3><p class="text-sm text-ink-soft">{f.type}, {f.city}{f.phone ? ` · ${f.phone}` : ''}</p></div><div class="text-right"><div class="font-display text-3xl">{f.beds_free}<span class="text-sm text-ink-soft">/{f.beds_total}</span></div><div class="text-xs text-ink-soft">beds free</div></div></div>
+        <div class="mt-4 flex flex-wrap gap-1.5">{Object.entries(s).map(([k, v]) => <span class:list={['rounded-full px-2.5 py-0.5 text-xs font-semibold', v === 'on' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800']}>{k}{v === 'paused' ? ' (paused)' : ''}</span>)}</div>
+        <p class="mt-4 text-xs text-ink-soft">Emergency: {f.emergency ? 'Open' : 'None'} · Updated {when(f.updated_at)}</p>
+      </div>
+    ); })}
+    {!all.length && <p class="text-ink-soft">No facilities yet. The administrator adds them.</p>}
+  </div>
+</App>

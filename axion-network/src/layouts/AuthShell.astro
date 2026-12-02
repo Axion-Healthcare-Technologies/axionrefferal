@@ -1,0 +1,23 @@
+---
+import Base from './Base.astro';
+const { title, sub } = Astro.props;
+---
+<Base title={`${title} · Axion`}>
+  <div class="grid min-h-screen lg:grid-cols-2">
+    <div class="hidden bg-ink p-14 text-white lg:flex lg:flex-col lg:justify-between" style="background-image:radial-gradient(700px 380px at 90% 0,rgba(79,192,173,.22),transparent),radial-gradient(600px 400px at 0 100%,rgba(40,79,135,.35),transparent)">
+      <a href="/" class="flex items-center gap-3"><span class="grid size-10 place-items-center rounded-xl bg-brand font-display text-xl">A</span><span class="font-display text-2xl">Axion</span></a>
+      <div>
+        <h2 class="font-display text-5xl leading-[1.08] tracking-tight">Turning referrals into healthcare intelligence.</h2>
+        <p class="mt-5 max-w-md leading-relaxed text-slate-300">One network for referring providers and receiving facilities. Every match is explainable and every handover is tracked.</p>
+      </div>
+      <p class="text-xs text-slate-400">Axion Healthcare Technologies, Dhaka, Bangladesh</p>
+    </div>
+    <div class="flex items-center justify-center p-8">
+      <div class="w-full max-w-sm">
+        <h1 class="font-display text-4xl tracking-tight">{title}</h1>
+        <p class="mb-8 mt-2 text-sm text-ink-soft">{sub}</p>
+        <slot />
+      </div>
+    </div>
+  </div>
+</Base>

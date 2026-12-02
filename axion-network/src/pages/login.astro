@@ -1,0 +1,32 @@
+---
+import AuthShell from '../layouts/AuthShell.astro';
+import { db, audit } from '../lib/db';
+import { COOKIE, clearThrottle, cookieOpts, createSession, throttled, verifyPassword } from '../lib/auth';
+if (Astro.locals.user) return Astro.redirect('/app');
+let error = '';
+if (Astro.request.method === 'POST') {
+  const f = await Astro.request.formData();
+  const email = String(f.get('email') ?? '').trim().toLowerCase(), pw = String(f.get('password') ?? '');
+  const key = `${Astro.clientAddress}|${email}`;
+  if (throttled(key)) error = 'Too many attempts. Wait ten minutes and try again.';
+  else {
+    const u = db.prepare('SELECT id,name,password_hash,active FROM users WHERE email=?').get(email) as { id: number; name: string; password_hash: string; active: number } | undefined;
+    if (!u || !u.active || !verifyPassword(pw, u.password_hash)) error = 'Email or password is incorrect.';
+    else {
+      clearThrottle(key);
+      Astro.cookies.set(COOKIE, createSession(u.id), cookieOpts);
+      audit(u.name, 'Signed in');
+      return Astro.redirect('/app');
+    }
+  }
+}
+---
+<AuthShell title="Sign in" sub="Use the account your administrator created for you.">
+  <form method="post" class="space-y-4">
+    {error && <p class="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
+    <div><label class="label" for="email">Email</label><input class="field" id="email" name="email" type="email" required autocomplete="username" /></div>
+    <div><label class="label" for="password">Password</label><input class="field" id="password" name="password" type="password" required autocomplete="current-password" /></div>
+    <button class="btn btn-primary w-full">Sign in</button>
+    <p class="text-center text-xs text-ink-soft">Accounts are invite only. Ask your administrator if you need access.</p>
+  </form>
+</AuthShell>

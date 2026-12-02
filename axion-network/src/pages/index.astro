@@ -1,0 +1,26 @@
+---
+import Base from '../layouts/Base.astro';
+const user = Astro.locals.user;
+const items = [
+  ['Explainable matching', 'Every referral is scored on service, capacity, department and distance, with the points shown for each.'],
+  ['Tracked handovers', 'Each status change from draft to completion is recorded with who made it and when.'],
+  ['Facility capacity', 'Receiving facilities keep beds, emergency status and services current so referrers see the truth.'],
+];
+---
+<Base>
+  <section class="min-h-screen bg-ink text-white" style="background-image:radial-gradient(900px 460px at 85% 0,rgba(79,192,173,.2),transparent)">
+    <nav class="mx-auto flex max-w-6xl items-center gap-3 px-6 py-6">
+      <span class="grid size-10 place-items-center rounded-xl bg-brand font-display text-xl">A</span><span class="font-display text-2xl">Axion</span>
+      <a href={user ? '/app' : '/login'} class="btn ml-auto border border-white/25 text-white hover:bg-white/10">{user ? 'Open dashboard' : 'Sign in'}</a>
+    </nav>
+    <div class="mx-auto max-w-6xl px-6 pb-24 pt-20 lg:pt-32">
+      <h1 class="max-w-4xl font-display text-5xl leading-[1.04] tracking-tight sm:text-7xl">Turning referrals into healthcare intelligence.</h1>
+      <p class="mt-7 max-w-xl text-lg leading-relaxed text-slate-300">Axion connects referring providers and receiving facilities on one referral and architecture network, so the right patient reaches the right facility with a clear record of every handover.</p>
+      <a href={user ? '/app' : '/login'} class="btn mt-10 bg-white px-6 py-3 text-ink hover:bg-slate-100">{user ? 'Open dashboard' : 'Sign in to the platform'}</a>
+      <div class="mt-24 grid gap-5 md:grid-cols-3">
+        {items.map(([h, t]) => (<div class="rounded-2xl border border-white/10 bg-white/[.04] p-6"><h3 class="font-display text-xl">{h}</h3><p class="mt-2 text-sm leading-relaxed text-slate-300">{t}</p></div>))}
+      </div>
+      <p class="mt-20 text-xs text-slate-400">Axion Healthcare Technologies, Dhaka, Bangladesh. Match scores are operational suggestions, not clinical advice.</p>
+    </div>
+  </section>
+</Base>

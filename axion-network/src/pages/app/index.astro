@@ -1,0 +1,36 @@
+---
+import App from '../../layouts/App.astro';
+import { db } from '../../lib/db';
+import { badge, when } from '../../lib/domain';
+const u = Astro.locals.user!;
+const n = (sql: string, ...p: unknown[]) => (db.prepare(sql).get(...p) as { n: number }).n;
+const col = u.role === 'referrer' ? 'from_facility' : 'to_facility';
+const hide = u.role === 'receiver' ? " AND status!='Draft'" : '';
+const c = (st: string[]) => n(`SELECT COUNT(*) n FROM referrals WHERE ${col}=?${hide} AND status IN (${st.map(() => '?').join()})`, u.facility_id, ...st);
+let kpis: [string, number | string][] = [];
+if (u.role === 'admin') {
+  const dec = n("SELECT COUNT(*) n FROM referrals WHERE status IN ('Accepted','Completed','Rejected')"), ok = n("SELECT COUNT(*) n FROM referrals WHERE status IN ('Accepted','Completed')");
+  kpis = [['Active users', n('SELECT COUNT(*) n FROM users WHERE active=1')], ['Facilities', n('SELECT COUNT(*) n FROM facilities')], ['Referrals', n("SELECT COUNT(*) n FROM referrals WHERE status!='Draft'")], ['Acceptance rate', dec ? Math.round((ok / dec) * 100) + '%' : 'None yet']];
+} else if (u.role === 'referrer') kpis = [['Drafts', c(['Draft'])], ['Awaiting decision', c(['Submitted', 'Under Review'])], ['Accepted', c(['Accepted'])], ['Completed', c(['Completed'])]];
+else kpis = [['New', c(['Submitted'])], ['Under review', c(['Under Review'])], ['Accepted', c(['Accepted'])], ['Completed', c(['Completed'])]];
+const fac = u.facility_id ? (db.prepare('SELECT name FROM facilities WHERE id=?').get(u.facility_id) as { name: string }) : null;
+const recent = u.role === 'admin' ? [] : (db.prepare(`SELECT id,patient_name,service,priority,status,updated_at FROM referrals WHERE ${col}=?${hide} ORDER BY updated_at DESC LIMIT 6`).all(u.facility_id) as any[]);
+---
+<App title={`Welcome, ${u.name.split(' ')[0]}`} active="/app">
+  {fac && <p class="-mt-2 mb-6 text-ink-soft">{fac.name}</p>}
+  <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    {kpis.map(([l, v]) => (<div class="card relative overflow-hidden !p-5"><span class="absolute inset-y-0 left-0 w-1 bg-brand"></span><div class="font-display text-4xl tracking-tight">{v}</div><div class="mt-1 text-sm font-semibold text-ink-soft">{l}</div></div>))}
+  </div>
+  {u.role === 'admin' ? (
+    <div class="card mt-8"><p class="text-ink-soft">Add facilities and invite users from <a class="font-semibold text-brand underline" href="/app/admin">Administration</a>. Administrators see counts only, never patient records.</p></div>
+  ) : (
+    <div class="card mt-8 !p-0 overflow-hidden">
+      <div class="flex items-center justify-between px-6 py-4"><h2 class="font-display text-xl">Recent referrals</h2><a class="text-sm font-semibold text-brand" href="/app/referrals">View all</a></div>
+      {recent.length ? (
+        <table class="w-full border-t border-line">{recent.map((r) => (
+          <tr class="border-b border-line last:border-0 hover:bg-paper"><td class="td"><a class="font-semibold" href={`/app/referrals/${r.id}`}>R-{1000 + r.id}</a></td><td class="td">{r.patient_name}</td><td class="td">{r.service}</td><td class="td"><span class={badge(r.priority)}>{r.priority}</span></td><td class="td"><span class={badge(r.status)}>{r.status}</span></td><td class="td text-ink-soft">{when(r.updated_at)}</td></tr>
+        ))}</table>
+      ) : (<p class="border-t border-line px-6 py-10 text-center text-ink-soft">{u.role === 'referrer' ? 'No referrals yet. Create the first one.' : 'Nothing has been referred to your facility yet.'}</p>)}
+    </div>
+  )}
+</App>

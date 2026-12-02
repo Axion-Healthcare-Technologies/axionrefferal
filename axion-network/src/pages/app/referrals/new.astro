@@ -1,0 +1,63 @@
+---
+import App from '../../../layouts/App.astro';
+import { db } from '../../../lib/db';
+import { PRIORITIES, SERVICES, type Facility } from '../../../lib/domain';
+import { score } from '../../../lib/match';
+import { randomInt } from 'node:crypto';
+const u = Astro.locals.user!;
+if (u.role !== 'referrer' || !u.facility_id) return Astro.redirect('/app');
+const from = db.prepare('SELECT * FROM facilities WHERE id=?').get(u.facility_id) as Facility;
+const others = db.prepare('SELECT * FROM facilities WHERE id!=?').all(u.facility_id) as Facility[];
+let error = '';
+if (Astro.request.method === 'POST') {
+  const f = await Astro.request.formData(), v = (k: string) => String(f.get(k) ?? '').trim();
+  const intent = v('intent') === 'Submitted' ? 'Submitted' : 'Draft', to = others.find((o) => String(o.id) === v('to_facility'));
+  const age = Number(v('age'));
+  if (!v('patient_name') || !(age >= 0 && age <= 120) || !SERVICES.includes(v('service')) || !PRIORITIES.includes(v('priority')) || !v('summary') || !v('reason') || !to) error = 'Complete every field and choose a receiving facility.';
+  else {
+    const m = score({ ...to, services: JSON.parse(to.services) }, v('service'), from);
+    const id = db.transaction(() => {
+      const id = Number(db.prepare('INSERT INTO referrals(patient_ref,patient_name,age,from_facility,to_facility,service,priority,status,summary,reason,score,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run('PT-' + randomInt(100000, 999999), v('patient_name'), age, u.facility_id, to.id, v('service'), v('priority'), intent, v('summary'), v('reason'), m.t, u.id).lastInsertRowid);
+      const ev = db.prepare('INSERT INTO referral_events(referral_id,status,by_name,note) VALUES(?,?,?,?)');
+      ev.run(id, 'Draft', u.name, 'Referral created');
+      if (intent === 'Submitted') ev.run(id, 'Submitted', u.name, '');
+      db.prepare('INSERT INTO audit(actor,action) VALUES(?,?)').run(u.name, `R-${1000 + id} created (${intent})`);
+      return id;
+    })();
+    return Astro.redirect(`/app/referrals/${id}`);
+  }
+}
+const data = JSON.stringify({ from: { lat: from.lat, lng: from.lng }, facilities: others }).replace(/</g, '\\u003c');
+---
+<App title="New referral" active="/app/referrals">
+  <form method="post" class="space-y-6">
+    {error && <p class="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
+    <div class="card grid gap-4 sm:grid-cols-2">
+      <div><label class="label" for="patient_name">Patient name</label><input class="field" id="patient_name" name="patient_name" required /></div>
+      <div><label class="label" for="age">Age</label><input class="field" id="age" name="age" type="number" min="0" max="120" required /></div>
+      <div><label class="label" for="svc">Required service</label><select class="field" id="svc" name="service" required><option value="">Select a service</option>{SERVICES.map((s) => <option>{s}</option>)}</select></div>
+      <div><label class="label" for="priority">Priority</label><select class="field" id="priority" name="priority">{PRIORITIES.map((p) => <option>{p}</option>)}</select></div>
+      <div class="sm:col-span-2"><label class="label" for="summary">Clinical summary</label><textarea class="field min-h-24" id="summary" name="summary" required></textarea></div>
+      <div class="sm:col-span-2"><label class="label" for="reason">Reason for referral</label><textarea class="field min-h-20" id="reason" name="reason" required></textarea></div>
+    </div>
+    <div class="card">
+      <h2 class="font-display text-xl">Ranked receiving facilities</h2>
+      <p class="mb-4 mt-1 text-sm text-ink-soft">Service 40, capacity 25, department 20, distance 15. This is an operational suggestion, not clinical advice. You choose the destination.</p>
+      <div id="ranked" class="space-y-3"></div>
+    </div>
+    <div class="flex gap-3"><button name="intent" value="Draft" class="btn btn-ghost" formnovalidate>Save draft</button><button name="intent" value="Submitted" class="btn btn-primary">Submit referral</button></div>
+  </form>
+  <script type="application/json" id="fac-data" is:inline set:html={data} />
+</App>
+<script>
+  import { score } from '../../../lib/match';
+  const data = JSON.parse(document.getElementById('fac-data')!.textContent!);
+  const sel = document.getElementById('svc') as HTMLSelectElement, out = document.getElementById('ranked')!;
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+  function draw() {
+    if (!sel.value) { out.innerHTML = '<p class="text-sm text-ink-soft">Select a service to rank facilities.</p>'; return; }
+    const rows = data.facilities.map((f: any) => ({ f, m: score({ ...f, services: JSON.parse(f.services) }, sel.value, data.from) })).sort((a: any, b: any) => b.m.t - a.m.t);
+    out.innerHTML = rows.map(({ f, m }: any, i: number) => `<label class="flex cursor-pointer items-center gap-4 rounded-xl border border-line p-4 transition has-[:checked]:border-brand has-[:checked]:bg-brand/5"><input type="radio" name="to_facility" value="${f.id}" ${i ? '' : 'checked'} class="accent-[#1b8577]" required><div class="min-w-0 flex-1"><div class="font-semibold">${esc(f.name)}</div><div class="text-xs text-ink-soft">${esc(f.city)}, ${f.beds_free} beds free${m.km != null ? ', ' + m.km + ' km' : ''}</div><div class="mt-2 flex h-1.5 overflow-hidden rounded-full bg-slate-100"><i style="width:${m.s}%" class="bg-brand"></i><i style="width:${m.c * 1.6}%" class="bg-navy"></i><i style="width:${m.d}%" class="bg-sky-400"></i><i style="width:${m.g}%" class="bg-slate-300"></i></div><div class="mt-1 text-xs text-ink-soft">Service ${m.s} + capacity ${m.c} + department ${m.d} + distance ${m.g}</div></div><div class="font-display text-3xl">${m.t}<span class="text-sm text-ink-soft">/100</span></div></label>`).join('');
+  }
+  sel.addEventListener('change', draw); draw();
+</script>

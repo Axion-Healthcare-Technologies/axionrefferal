@@ -1,0 +1,23 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { q, field, when } from '../lib/db';
+const me = Astro.locals.org!;
+if (Astro.request.method === 'POST') {
+  const f = await Astro.request.formData(), id = Number(f.get('id')), name = field(f,'name',80), details = field(f,'details');
+  const total = Math.max(0, Math.floor(Number(f.get('total')) || 0)), available = Math.min(total, Math.max(0, Math.floor(Number(f.get('available')) || 0)));
+  if (f.has('delete')) await q('DELETE FROM equipment WHERE id=? AND org_id=?', [id, me.id]);
+  else if (name && id) await q('UPDATE equipment SET name=?,details=?,total=?,available=?,updated=CURRENT_TIMESTAMP WHERE id=? AND org_id=?', [name, details, total, available, id, me.id]);
+  else if (name) await q('INSERT INTO equipment(org_id,name,details,total,available) VALUES(?,?,?,?,?)', [me.id, name, details, total, available]);
+  return Astro.redirect('/equipment');
+}
+const items = await q('SELECT * FROM equipment WHERE org_id=? ORDER BY name', [me.id]);
+---
+<Layout title="My equipment"><h1 class="text-3xl">My equipment</h1><p class="mt-2 text-ink/60">Saved changes are visible to other facilities within seconds.</p>
+<div class="mt-8 space-y-3">{[...items, null].map(e => <form method="post" class="card grid items-end gap-3 md:grid-cols-[1fr_1.5fr_6rem_6rem_auto]">
+<input type="hidden" name="id" value={e?.id}>
+<label class="text-xs">Name<input class="input" name="name" value={e?.name} required></label>
+<label class="text-xs">Details<input class="input" name="details" value={e?.details}></label>
+<label class="text-xs">Total<input class="input" type="number" min="0" name="total" value={e?.total ?? 1} required></label>
+<label class="text-xs">Available<input class="input" type="number" min="0" name="available" value={e?.available ?? 1} required></label>
+<div class="flex gap-2"><button class="btn">{e ? 'Save' : 'Add equipment'}</button>{e && <button class="btn ghost" name="delete">Remove</button>}</div>
+{e && <p class="text-xs text-ink/50 md:col-span-5">Updated {when(e.updated)}</p>}</form>)}</div></Layout>

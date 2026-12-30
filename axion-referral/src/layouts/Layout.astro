@@ -1,0 +1,26 @@
+---
+import '../styles/global.css';
+const { title } = Astro.props; const org = Astro.locals.org;
+const nav = [['/dashboard','Referrals'],['/new','New referral'],['/network','Availability'],['/equipment','My equipment']];
+---
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} | Axion Referral</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Public+Sans:wght@400;600&display=swap" rel="stylesheet"></head>
+<body>
+<header class="border-b border-ink/10 bg-white"><nav class="mx-auto flex max-w-6xl flex-wrap items-center gap-5 px-5 py-4 text-sm font-semibold">
+<a href="/" class="mr-auto font-display text-xl">Axion Referral</a>
+{org ? <>{nav.map(([h,l]) => <a href={h} class:list={[Astro.url.pathname===h ? 'text-signal' : 'text-ink/60']}>{l}</a>)}
+<form method="post" action="/logout"><button class="btn ghost">Sign out</button></form></>
+: <><a href="/auth">Sign in</a><a href="/auth?mode=signup" class="btn">Register your facility</a></>}
+</nav></header>
+<main class="mx-auto max-w-6xl px-5 py-10"><slot /></main>
+<script>
+  // Refresh live regions every 8s, unless someone is typing in one
+  setInterval(async () => {
+    const live = document.querySelector('[data-live]');
+    if (!live || document.hidden || live.contains(document.activeElement) || [...live.querySelectorAll('textarea')].some(t => t.value)) return;
+    const res = await fetch(location.href); if (!res.ok || res.redirected) return;
+    const next = new DOMParser().parseFromString(await res.text(), 'text/html').querySelector('[data-live]');
+    if (next) live.innerHTML = next.innerHTML;
+  }, 8000);
+</script></body></html>

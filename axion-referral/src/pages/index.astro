@@ -1,0 +1,15 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+<Layout title="Smart healthcare referrals">
+<section class="grid items-center gap-12 py-12 md:grid-cols-2">
+<div><h1 class="text-5xl font-bold leading-[1.05] md:text-6xl">Know there’s a bed before you send the patient.</h1>
+<p class="mt-6 max-w-md text-lg text-ink/70">Hospitals and clinics share equipment availability, send referrals and get a clear answer, with the reason when it’s no.</p>
+<a class="btn mt-8" href={Astro.locals.org ? '/dashboard' : '/auth?mode=signup'}>{Astro.locals.org ? 'Open your referrals' : 'Register your facility'}</a></div>
+<div class="rounded-3xl bg-ink p-7 text-white shadow-2xl shadow-ink/30">
+<p class="text-sm text-white/60">Example referral</p>
+<ol class="mt-5 space-y-6 border-l border-mint/40 pl-6">
+<li><h3 class="text-xl">City Care Clinic</h3><p class="text-sm text-white/60">Requests an ICU bed, emergency</p></li>
+<li><h3 class="text-xl">Availability checked</h3><p class="text-sm text-mint">ICU beds: 3 of 12 free</p></li>
+<li><h3 class="text-xl">General Hospital</h3><p class="text-sm text-white/60">Accepts the patient</p></li></ol></div>
+</section></Layout>

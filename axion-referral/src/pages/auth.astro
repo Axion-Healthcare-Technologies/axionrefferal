@@ -1,0 +1,32 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { q, field } from '../lib/db';
+import { hash, verify, startSession } from '../lib/auth';
+const signup = Astro.url.searchParams.get('mode') === 'signup'; let error = '';
+if (Astro.request.method === 'POST') {
+  const f = await Astro.request.formData(), email = field(f,'email').toLowerCase(), pw = String(f.get('password') ?? '');
+  let id = 0;
+  if (signup) {
+    const v = ['name','type','city','phone','contact'].map(k => field(f,k));
+    if (v.some(x => !x) || !email || pw.length < 8) error = 'Fill in every field and use at least 8 characters for the password.';
+    else try { id = (await q('INSERT INTO orgs(name,type,city,phone,contact,email,password) VALUES(?,?,?,?,?,?,?) RETURNING id', [...v, email, hash(pw)]))[0].id; }
+    catch { error = 'That email is already registered. Sign in instead.'; }
+  } else {
+    const [u] = await q('SELECT id,password FROM orgs WHERE email=?', [email]);
+    if (u && verify(pw, u.password)) id = u.id; else error = 'Email or password is incorrect.';
+  }
+  if (id) { await startSession(id, Astro.cookies); return Astro.redirect('/dashboard'); }
+}
+---
+<Layout title={signup ? 'Register' : 'Sign in'}><form method="post" class="card mx-auto max-w-md space-y-4">
+<h1 class="text-3xl">{signup ? 'Register your facility' : 'Sign in'}</h1>
+{error && <p role="alert" class="text-sm text-red-700">{error}</p>}
+{signup && <><input class="input" name="name" placeholder="Facility name" required>
+<select class="input" name="type"><option>Hospital</option><option>Clinic</option><option>Diagnostic center</option></select>
+<input class="input" name="city" placeholder="Area and city" required><input class="input" name="phone" placeholder="Phone" required>
+<input class="input" name="contact" placeholder="Your name" required></>}
+<input class="input" type="email" name="email" placeholder="Work email" required>
+<input class="input" type="password" name="password" placeholder="Password" minlength="8" required>
+<button class="btn w-full">{signup ? 'Create account' : 'Sign in'}</button>
+<a class="block text-center text-sm text-signal" href={signup ? '/auth' : '/auth?mode=signup'}>{signup ? 'I already have an account' : 'Register a new facility'}</a>
+</form></Layout>

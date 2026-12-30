@@ -1,0 +1,18 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { q, when } from '../lib/db';
+const me = Astro.locals.org!, search = Astro.url.searchParams.get('q')?.trim() ?? '';
+const orgs = await q('SELECT id,name,type,city,phone FROM orgs WHERE id!=? ORDER BY name', [me.id]);
+const items = await q('SELECT * FROM equipment ORDER BY name');
+const match = (e: any) => e.name.toLowerCase().includes(search.toLowerCase());
+const shown = orgs.filter(o => !search || items.some(e => e.org_id === o.id && e.available > 0 && match(e)));
+---
+<Layout title="Availability"><h1 class="text-3xl">Live availability</h1>
+<form class="mt-4 flex max-w-md gap-2"><input class="input" name="q" value={search} placeholder="Find free equipment, e.g. ventilator"><button class="btn">Search</button></form>
+<div data-live class="mt-8 grid items-start gap-5 md:grid-cols-2">
+{!shown.length && <p class="text-ink/60">No facility matches yet.</p>}
+{shown.map(o => <article class="card"><h2 class="text-xl">{o.name}</h2><p class="text-sm text-ink/60">{o.type}, {o.city}. {o.phone}</p>
+<ul class="my-4 divide-y divide-ink/10">{items.filter(e => e.org_id === o.id).map(e => <li class="flex justify-between gap-4 py-3">
+<div><p class="font-semibold">{e.name}</p><p class="text-xs text-ink/60">{e.details} Updated {when(e.updated)}</p></div>
+<p class:list={['font-display text-xl whitespace-nowrap', e.available ? 'text-signal' : 'text-red-700']}>{e.available} of {e.total}</p></li>)}</ul>
+<a class="btn" href={`/new?to=${o.id}`}>Refer to this facility</a></article>)}</div></Layout>

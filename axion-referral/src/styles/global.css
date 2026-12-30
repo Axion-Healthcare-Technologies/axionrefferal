@@ -1,0 +1,12 @@
+@import "tailwindcss";
+@theme { --color-ink:#062a2e; --color-paper:#f3f7f7; --color-signal:#0b7d76; --color-mint:#9ee6d5; --color-amber:#b86e00;
+  --font-display:"Bricolage Grotesque",sans-serif; --font-sans:"Public Sans",system-ui,sans-serif; }
+body { @apply bg-paper text-ink font-sans antialiased; }
+h1,h2,h3 { @apply font-display tracking-tight; }
+.btn { @apply inline-block rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-white hover:bg-signal transition-colors cursor-pointer; }
+.ghost { @apply bg-transparent text-ink ring-1 ring-ink/20 hover:text-white; }
+.card { @apply rounded-2xl bg-white p-6 ring-1 ring-ink/10; }
+.input { @apply w-full rounded-lg border border-ink/15 bg-white px-3.5 py-2.5 text-sm; }
+:focus-visible { @apply outline-2 outline-offset-2 outline-signal; }
+.pill { @apply rounded-full px-3 py-1 text-xs font-semibold capitalize bg-amber/10 text-amber; }
+.accepted { @apply bg-signal/10 text-signal; } .rejected,.emergency { @apply bg-red-50 text-red-700; }

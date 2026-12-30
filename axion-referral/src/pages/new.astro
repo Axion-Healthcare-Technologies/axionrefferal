@@ -1,0 +1,26 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { q, field } from '../lib/db';
+const me = Astro.locals.org!; let error = '';
+const orgs = await q('SELECT id,name,city FROM orgs WHERE id!=? ORDER BY name', [me.id]);
+if (Astro.request.method === 'POST') {
+  const f = await Astro.request.formData(), to = Number(f.get('to')), age = Number(f.get('age')), patient = field(f,'patient'), summary = field(f,'summary',2000);
+  if (!orgs.some(o => o.id === to) || !patient || !summary || !(age >= 0 && age <= 130)) error = 'Check the facility, patient name, age and clinical summary.';
+  else {
+    await q('INSERT INTO referrals(from_org,to_org,patient,age,sex,urgency,need,summary) VALUES(?,?,?,?,?,?,?,?)',
+      [me.id, to, patient, age, field(f,'sex'), field(f,'urgency') === 'emergency' ? 'emergency' : 'routine', field(f,'need'), summary]);
+    return Astro.redirect('/dashboard');
+  }
+}
+const to = Number(Astro.url.searchParams.get('to'));
+---
+<Layout title="New referral"><form method="post" class="card mx-auto grid max-w-2xl gap-4 sm:grid-cols-2">
+<h1 class="text-3xl sm:col-span-2">New referral</h1>{error && <p role="alert" class="text-red-700 sm:col-span-2">{error}</p>}
+<select class="input sm:col-span-2" name="to" required aria-label="Receiving facility"><option value="">Choose receiving facility</option>{orgs.map(o => <option value={o.id} selected={o.id === to}>{o.name}, {o.city}</option>)}</select>
+<a class="text-sm text-signal sm:col-span-2" href="/network">Check availability first</a>
+<input class="input" name="patient" placeholder="Patient name" required><input class="input" name="age" type="number" min="0" max="130" placeholder="Age" required>
+<select class="input" name="sex" aria-label="Sex"><option>Female</option><option>Male</option><option>Other</option></select>
+<select class="input" name="urgency" aria-label="Urgency"><option value="routine">Routine</option><option value="emergency">Emergency</option></select>
+<input class="input sm:col-span-2" name="need" placeholder="Equipment or service needed, e.g. ICU bed">
+<textarea class="input sm:col-span-2" name="summary" rows="5" placeholder="Clinical summary and reason for referral" required></textarea>
+<button class="btn sm:col-span-2">Send referral</button></form></Layout>
